@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Havuz Programı - Supabase (Recurrence UI eklendi)</title>
+  <style>
+    :root{
+      --gap:8px;
+      --lane-width:120px;
+      --time-col-width:64px;
+      --cell-height:48px;
+      --club-color:#000;
+      --private-color:#d9534f;
+      --shared-color:#5cb85c;
+      --shared-full-color:#a94442;
+      --blocked-color:#c0392b;
+      --bg:#fafafa;
+      --grid-border:#e9eef2;
+      --accent:#6b3b6b;
+      --muted:#666;
+    }
+    *{box-sizing:border-box}
+    body{font-family:Inter,system-ui,Arial,Helvetica,sans-serif;margin:0;background:var(--bg);color:#111}
+    .topbar{background:#fff;padding:12px 16px;box-shadow:0 1px 3px rgba(0,0,0,.06);display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+    .topbar .date{font-weight:600;color:#444}
+    .container{padding:12px;max-width:1200px;margin:0 auto}
+    .controls{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+    .legend .pill{display:inline-block;padding:6px 8px;border-radius:12px;color:#fff;margin-left:6px;font-size:13px}
+    .pill.club{background:var(--club-color)}
+    .pill.private{background:var(--private-color)}
+    .pill.shared{background:var(--shared-color)}
+    .gridWrap{overflow:auto;background:#fff;border-radius:8px;padding:8px;box-shadow:0 1px 6px rgba(0,0,0,.06); min-height:420px}
+    .gridTable{display:grid;grid-auto-rows:var(--cell-height);gap:0;border:1px solid var(--grid-border);background:#fff;min-width: calc(var(--time-col-width) + var(--lane-width) * 6);width:100%;align-items:stretch;}
+    .gridTable .topLeft { background:#fff;border-right:1px solid var(--grid-border);border-bottom:1px solid var(--grid-border);width:var(--time-col-width);box-sizing:border-box;}
+    .cell{border-bottom:1px solid var(--grid-border);border-right:1px solid var(--grid-border);padding:6px;min-height:var(--cell-height);display:flex;align-items:center;justify-content:center;font-size:13px;background:transparent;box-sizing:border-box;}
+    .timeCell{background:#f6f9fc;color:#333;font-weight:500;width:var(--time-col-width);min-width:var(--time-col-width);text-align:center;padding:6px;border-right:1px solid var(--grid-border);box-sizing:border-box;}
+    .laneHeader{background:#fafafa;font-weight:700;text-align:center;padding:10px 6px;min-width:var(--lane-width);width:var(--lane-width);}
+    .booking{width:calc(100% - 8px);height:calc(100% - 8px);display:flex;align-items:center;justify-content:center;border-radius:8px;padding:4px;box-sizing:border-box;cursor:pointer;text-align:center;overflow:hidden;}
+    .booking.shared{background:var(--shared-color);color:#fff;border:0}
+    .booking.shared.full{background:var(--shared-full-color);color:#fff}
+    .booking.private{background:var(--private-color);color:#fff;border:0}
+    .booking.club{background:var(--club-color);color:#fff;border:0}
+    .booking.blocked{background:var(--blocked-color);color:#fff;border:0}
+    .booking.small{font-size:12px;padding:2px}
+    .formPanel{margin-top:12px;background:#fff;padding:14px;border-radius:8px;box-shadow:0 1px 6px rgba(0,0,0,.04)}
+    .formRow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .formRow label{font-size:13px;display:flex;flex-direction:column;min-width:160px}
+    input[type="text"], input[type="time"], input[type="number"], select, input[type="date"], select[multiple] {padding:8px;border:1px solid #ddd;border-radius:6px}
+    button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radius:24px;cursor:pointer}
+    .actions{display:flex;gap:8px;align-items:center;margin-top:8px}
+    .muted{color:var(--muted);font-size:13px}
+    .message{margin-top:8px;color:#b00}
+    .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.25);display:none;align-items:center;justify-content:center;z-index:30}
+    .modal{background:#fff;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.2);padding:18px;max-width:540px;width:92%}
+    .modal h4{margin:0 0 12px 0;color:#222}
+    .modal .controls{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+    @media (max-width:920px){ :root{--lane-width:96px;--time-col-width:48px} }
+    @media (max-width:640px){ .formRow label{min-width:120px} :root{--lane-width:88px;--time-col-width:44px;--cell-height:44px} }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="date" id="currentDate"></div>
+    <h1>Havuz - Canlı</h1>
+  </header>
+
+  <main class="container">
+    <section class="controls">
+      <div>
+        <label>Tarih:
+          <input type="date" id="datePicker"/>
+        </label>
+        <button id="todayBtn">Bugün</button>
+      </div>
+      <div class="legend">
+        <span class="pill club">Club</span>
+        <span class="pill private">Private</span>
+        <span class="pill shared">Shared</span>
+      </div>
+    </section>
+
+    <section class="gridWrap" id="gridWrap" aria-live="polite"></section>
+
+    <section class="formPanel" id="formPanel" aria-label="Yeni / Düzenle">
+      <h3>Yeni Rezervasyon / Düzenle</h3>
+      <div class="formRow">
+        <label>Koç adı:
+          <input id="coachName" type="text" placeholder="Koç adı" />
+        </label>
+
+        <label>Tekrarlama:
+          <select id="recurrenceSelect">
+            <option value="once">Tek Sefer</option>
+            <option value="daily">Günlük</option>
+            <option value="weekly">Haftalık</option>
+            <option value="monthly">Aylık</option>
+            <option value="yearly">Yıllık</option>
+          </select>
+        </label>
+
+        <label>Tip:
+          <select id="bookingType"><option value="shared">Shared</option><option value="private">Private</option><option value="club">Club</option></select>
+        </label>
+
+        <label>Başlangıç:
+          <input id="startTime" type="time" />
+        </label>
+
+        <label>Bitiş:
+          <input id="endTime" type="time" />
+        </label>
+
+        <label>Lane:
+          <select id="laneSelect"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+        </label>
+
+        <label>Öğrenci sayısı:
+          <input id="studentCount" type="number" min="1" max="6" value="1" />
+        </label>
+
+        <label>Gün (Tek Sefer için):
+          <input id="singleDate" type="date" />
+        </label>
+      </div>
+
+      <div class="actions">
+        <button id="addBtn">Ekle</button>
+        <button id="saveBtn" style="display:none;background:#28a745">Kaydet</button>
+        <button id="deleteBtn" style="display:none;background:#d9534f">Sil</button>
+        <button id="cancelEdit" style="display:none;background:#777">İptal</button>
+        <div class="muted" style="margin-left:8px">Tablodan bir rezervasyon seçersen buraya yüklenecek; düzenleyebilir veya silebilirsin.</div>
+      </div>
+      <div id="msg" class="message" role="status"></div>
+    </section>
+  </main>
+
+  <div id="modalBackdrop" class="modal-backdrop" role="dialog" aria-hidden="true">
+    <div class="modal" id="modal">
+      <h4 id="modalTitle">Uyarı</h4>
+      <div id="modalBody"></div>
+      <div class="controls" id="modalControls"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js/dist/umd/supabase.min.js"></script>
+  <script>
+    const SUPABASE_URL = 'https://faoenlohujyptzieyqjb.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_1b4VnwsVzAt1YfQNe6EEyA_5JyZn4L8';
+    window.supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    console.log('Supabase client hazır', !!window.supabaseClient);
+  </script>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const SHARED_CAP = 6;
+      const lanes = [1,2,3,4,5,6];
+      const startHour = 8, endHour = 24, slotMinutes = 15;
+
+      // DOM refs
+      const currentDateEl = document.getElementById('currentDate');
+      const datePicker = document.getElementById('datePicker');
+      const gridWrap = document.getElementById('gridWrap');
+
+      const coachNameEl = document.getElementById('coachName');
+      const recurrenceSelect = document.getElementById('recurrenceSelect');
+      const bookingTypeEl = document.getElementById('bookingType');
+      const startTimeEl = document.getElementById('startTime');
+      const endTimeEl = document.getElementById('endTime');
+      const laneSelectEl = document.getElementById('laneSelect');
+      const studentCountEl = document.getElementById('studentCount');
+      const singleDateEl = document.getElementById('singleDate');
+
+      const addBtn = document.getElementById('addBtn');
+      const saveBtn = document.getElementById('saveBtn');
+      const deleteBtn = document.getElementById('deleteBtn');
+      const cancelEditBtn = document.getElementById('cancelEdit');
+      const msgEl = document.getElementById('msg');
+
+      const modalBackdrop = document.getElementById('modalBackdrop');
+      const modalTitle = document.getElementById('modalTitle');
+      const modalBody = document.getElementById('modalBody');
+      const modalControls = document.getElementById('modalControls');
+
+      let state = { bookings: [], recurring: [], coaches: [] };
+      window.state = state;
+      let editingId = null;
+      let editingRecurringId = null;
+
+      function pad(n){ return n.toString().padStart(2,'0'); }
+      function timeToMinutes(t){ const [hh,mm] = (t||'00:00').split(':').map(Number); return hh*60 + mm; }
+      function intervalsOverlap(aStart,aEnd,bStart,bEnd){
+        const aS = timeToMinutes(aStart), aE = timeToMinutes(aEnd);
+        const bS = timeToMinutes(bStart), bE = timeToMinutes(bEnd);
+        return Math.max(aS,bS) < Math.min(aE,bE);
+      }
+
+      function showModal(title, bodyHtml, controlsHtml = '') {
+        modalTitle.textContent = title;
+        modalBody.innerHTML = bodyHtml;
+        modalControls.innerHTML = controlsHtml;
+        modalBackdrop.style.display = 'flex';
+        modalBackdrop.setAttribute('aria-hidden', 'false');
+      }
+      function hideModal(){ modalBackdrop.style.display = 'none'; modalBackdrop.setAttribute('aria-hidden','true'); }
+      window.hideModal = hideModal;
+
+      function normalizeBookingRow(row){
+        let coachName = null;
+        if(row.coach && String(row.coach).trim() !== '') coachName = row.coach;
+        else if(row.coach_id && Array.isArray(state.coaches)){
+          const found = state.coaches.find(c => c.id === row.coach_id);
+          if(found) coachName = found.coach || found.name || null;
+        }
+        coachName = coachName || '';
+        const startVal = row.start_time && typeof row.start_time === 'string' ? row.start_time : (row.start_time ? row.start_time.toString().slice(0,5) : row.start);
+        const endVal = row.end_time && typeof row.end_time === 'string' ? row.end_time : (row.end_time ? row.end_time.toString().slice(0,5) : row.end);
+        return {
+          id: row.id,
+          coach: coachName,
+          coach_id: row.coach_id || null,
+          type: row.type,
+          date: row.date,
+          start: startVal,
+          end: endVal,
+          lane: (typeof row.lane_id !== 'undefined' && row.lane_id !== null) ? row.lane_id : (row.lane || 0),
+          student_count: row.student_count || row.studentCount || 1,
+          created_at: row.created_at
+        };
+      }
+
+      // Supabase helpers (bookings + recurring_rules)
+      async function fetchCoachesFromSupabase(){
+        try {
+          const { data, error } = await window.supabaseClient.from('coaches').select('*').order('created_at', { ascending: true });
+          if(error){ console.error('fetchCoaches error', error); return []; }
+          return (data || []).map(r => ({ id: r.id, coach: r.name, type: r.type }));
+        } catch(e){ console.error(e); return []; }
+      }
+      async function addCoachToSupabase(coachName, type){
+        if(!coachName) return null;
+        try {
+          const { data, error } = await window.supabaseClient.from('coaches').insert([{ name: coachName, type: type || 'freelance' }]).select();
+          if(error){ console.error('addCoach error', error); return null; }
+          const r = (data && data[0]) || null;
+          return r ? { id: r.id, coach: r.name, type: r.type } : null;
+        } catch(e){ console.error('addCoach exception', e); return null; }
+      }
+      async function ensureCoachExists(coachName){
+        if(!coachName) return null;
+        const found = (state.coaches || []).find(c => c.coach === coachName || c.name === coachName);
+        if(found) return found;
+        const added = await addCoachToSupabase(coachName, 'freelance');
+        if(added){
+          state.coaches = state.coaches || [];
+          state.coaches.push(added);
+          window.state = state;
+          return added;
+        }
+        return null;
+      }
+
+      async function fetchBookingsForDate(dateStr){
+        try {
+          const { data, error } = await window.supabaseClient.from('bookings').select('*').eq('date', dateStr).order('start_time', { ascending: true });
+          if(error){ console.error('fetchBookings error', error); return []; }
+          return (data || []).map(normalizeBookingRow);
+        } catch(e){ console.error(e); return []; }
+      }
+
+      async function fetchRecurringRules(){
+        try {
+          const { data, error } = await window.supabaseClient.from('recurring_rules').select('*');
+          if(error){ console.warn('fetchRecurring error', error); return []; }
+          return data || [];
+        } catch(e){ console.warn(e); return []; }
+      }
+
+      // recurring insert/update helpers
+      async function addRecurringToSupabase(r){
+        try {
+          // r: { coach, coach_id, type, lane, start, end, repeat, start_date, days_of_week?, student_count }
+          const payload = {
+            coach: r.coach || null,
+            coach_id: r.coach_id || null,
+            type: r.type,
+            lane: r.lane,
+            start_time: r.start,
+            end_time: r.end,
+            repeat: r.repeat,
+            start_date: r.start_date || null,
+            days_of_week: r.days_of_week || null,
+            student_count: r.student_count || 1
+          };
+          const { data, error } = await window.supabaseClient.from('recurring_rules').insert([payload]).select();
+          if(error){ console.error('addRecurring error', error); return { error }; }
+          return { data: (data && data[0]) || null };
+        } catch(e){ console.error('addRecurring exception', e); return { error: e }; }
+      }
+
+      async function updateRecurringInSupabase(id, updates){
+        try {
+          const payload = {
+            coach: updates.coach,
+            coach_id: updates.coach_id,
+            type: updates.type,
+            lane: updates.lane,
+            start_time: updates.start,
+            end_time: updates.end,
+            repeat: updates.repeat,
+            start_date: updates.start_date,
+            days_of_week: updates.days_of_week,
+            student_count: updates.student_count || 1
+          };
+          const { data, error } = await window.supabaseClient.from('recurring_rules').update(payload).eq('id', id).select();
+          if(error){ console.error('updateRecurring error', error); return { error }; }
+          return { data: (data && data[0]) || null };
+        } catch(e){ console.error('updateRecurring exception', e); return { error: e }; }
+      }
+
+      // booking CRUD with block and cap checks
+      function getCurrentSharedCountForSlot(dateStr, start, end, lane){
+        const oneOffShared = (state.bookings || []).filter(b => b.type === 'shared' && b.date === dateStr && Number(b.lane) === Number(lane) && intervalsOverlap(start, end, b.start, b.end));
+        return oneOffShared.reduce((s, b) => s + (b.student_count || 1), 0);
+      }
+
+      function findBlockingBooking(dateStr, start, end, lane, excludeId){
+        const blockOneOff = (state.bookings || []).find(b => {
+          if(excludeId && String(b.id) === String(excludeId)) return false;
+          if(!(b.type === 'private' || b.type === 'club')) return false;
+          if(String(b.date) !== String(dateStr)) return false;
+          if(Number(b.lane) !== Number(lane)) return false;
+          return intervalsOverlap(start, end, b.start, b.end);
+        });
+        if(blockOneOff) return {blocked:true, by: blockOneOff, source:'oneoff'};
+
+        const blockRecurring = (state.recurring || []).find(r => {
+          if(excludeId && String(r.id) === String(excludeId)) return false;
+          if(!(r.type === 'private' || r.type === 'club')) return false;
+          const rLane = (typeof r.lane_id !== 'undefined' && r.lane_id !== null) ? r.lane_id : r.lane;
+          if(Number(rLane) !== Number(lane)) return false;
+          if(!recurringAppliesToDate(r, dateStr)) return false;
+          const rStart = r.start_time || r.start;
+          const rEnd = r.end_time || r.end;
+          return intervalsOverlap(start, end, rStart, rEnd);
+        });
+        if(blockRecurring) return {blocked:true, by: blockRecurring, source:'recurring'};
+
+        return {blocked:false};
+      }
+
+      async function addBookingToSupabase(b){
+        try {
+          // Block check (private/club)
+          const blocking = findBlockingBooking(b.date, b.start, b.end, b.lane);
+          if(blocking.blocked){
+            return { error: { message: `Bu lane/saatte private/club rezervasyonu var — yeni rezervasyon bloklandı.`, code: 'BLOCKED_BY_PRIVATE', by: blocking.by } };
+          }
+
+          if(b.type === 'shared'){
+            const current = getCurrentSharedCountForSlot(b.date, b.start, b.end, b.lane);
+            const willBe = current + (b.student_count || 1);
+            if(willBe > SHARED_CAP){
+              return { error: { message: `Bu slotta maksimum ${SHARED_CAP} öğrenci var. (mevcut: ${current})`, code: 'CAP_EXCEEDED', current, allowed: SHARED_CAP } };
+            }
+          }
+
+          let coachId = b.coach_id || b.coachId || null;
+          if(!coachId && state.coaches){
+            const f = state.coaches.find(c => c.coach === b.coach || c.name === b.coach);
+            if(f) coachId = f.id;
+          }
+          const payload = {
+            ...(coachId ? { coach_id: coachId } : {}),
+            coach: b.coach || null,
+            type: b.type,
+            date: b.date,
+            start_time: b.start,
+            end_time: b.end,
+            lane_id: Number(b.lane),
+            student_count: b.student_count || b.studentCount || 1
+          };
+          const { data, error, status } = await window.supabaseClient.from('bookings').insert([payload]).select();
+          if(error){ console.error('addBooking error', error, 'status:', status, 'payload:', payload); return { error }; }
+          return { data: normalizeBookingRow((data && data[0]) || {}) };
+        } catch(e){ console.error('addBooking exception', e); return { error: e }; }
+      }
+
+      async function updateBookingInSupabase(id, updates){
+        try {
+          // BLOCK check
+          const booking = state.bookings.find(b => String(b.id) === String(id));
+          const dateCandidate = updates.date || (booking && booking.date) || datePicker.value;
+          const startCandidate = updates.start || (booking && booking.start);
+          const endCandidate = updates.end || (booking && booking.end);
+          const laneCandidate = (typeof updates.lane !== 'undefined') ? updates.lane : (booking && booking.lane);
+          const blocking = findBlockingBooking(dateCandidate, startCandidate, endCandidate, laneCandidate, id);
+          if(blocking.blocked){
+            return { error: { message: 'Bu lane/saatte private/club rezervasyonu var — güncelleme bloklandı.', code:'BLOCKED_BY_PRIVATE', by: blocking.by } };
+          }
+
+          // shared capacity check
+          if((updates.type === 'shared') || (updates.type === undefined && updates.student_count)){
+            const current = getCurrentSharedCountForSlot(dateCandidate, startCandidate, endCandidate, laneCandidate) - (booking && booking.type === 'shared' ? (booking.student_count || 1) : 0);
+            const newCount = current + (updates.student_count || booking.student_count || 1);
+            if(newCount > SHARED_CAP){
+              return { error: { message: `Güncelleme ile kapasite aşılıyor (limit ${SHARED_CAP}).`, current, newCount } };
+            }
+          }
+
+          const payload = {
+            ...(updates.coach_id ? { coach_id: updates.coach_id } : { coach: updates.coach }),
+            type: updates.type,
+            date: updates.date,
+            start_time: updates.start,
+            end_time: updates.end,
+            lane_id: updates.lane,
+            student_count: updates.student_count || updates.studentCount || 1
+          };
+          const { data, error } = await window.supabaseClient.from('bookings').update(payload).eq('id', id).select();
+          if(error){ console.error('updateBooking error', error); return { error }; }
+          return { data: normalizeBookingRow((data && data[0]) || {}) };
+        } catch(e){ console.error('updateBooking exception', e); return { error: e }; }
+      }
+
+      async function deleteBookingFromSupabase(id){
+        try {
+          const { error } = await window.supabaseClient.from('bookings').delete().eq('id', id);
+          if(error){ console.error('deleteBooking error', error); return { error }; }
+          return { ok: true };
+        } catch(e){ console.error('deleteBooking exception', e); return { error: e }; }
+      }
+
+      // UI helpers
+      function populateFormFrom(item){
+        coachNameEl.value = item.coach || '';
+        // if we're populating from a recurring rule, item.raw may exist and contain repeat/start_date
+        if(item.isRecurring && item.raw){
+          recurrenceSelect.value = item.raw.repeat || 'once';
+        } else {
+          recurrenceSelect.value = 'once';
+        }
+        bookingTypeEl.value = item.type || 'shared';
+        startTimeEl.value = item.start || '';
+        endTimeEl.value = item.end || '';
+        laneSelectEl.value = String(item.lane || 1);
+        studentCountEl.value = item.student_count || 1;
+        singleDateEl.value = item.date || datePicker.value;
+        if(item.isRecurring && item.raw){
+          editingRecurringId = item.raw.id;
+          editingId = null;
+        } else {
+          editingId = item.id;
+          editingRecurringId = null;
+        }
+        addBtn.style.display = 'none';
+        saveBtn.style.display = 'inline-block';
+        deleteBtn.style.display = 'inline-block';
+        cancelEditBtn.style.display = 'inline-block';
+      }
+      function clearForm(){
+        coachNameEl.value = '';
+        recurrenceSelect.value = 'once';
+        bookingTypeEl.value = 'shared';
+        startTimeEl.value = '';
+        endTimeEl.value = '';
+        laneSelectEl.value = '1';
+        studentCountEl.value = 1;
+        singleDateEl.value = datePicker.value;
+        editingId = null;
+        editingRecurringId = null;
+        addBtn.style.display = 'inline-block';
+        saveBtn.style.display = 'none';
+        deleteBtn.style.display = 'none';
+        cancelEditBtn.style.display = 'none';
+        msgEl.textContent = '';
+      }
+
+      function buildSlots(startH, endH, step){
+        const arr=[];
+        for(let h=startH; h<endH; h++){
+          for(let m=0; m<60; m+=step){
+            const s = pad(h)+':'+pad(m);
+            const nextMin = h*60 + m + step;
+            let nh = Math.floor(nextMin/60);
+            let nm = nextMin%60;
+            if(nh>=24) nh = nh%24;
+            const e = pad(nh)+':'+pad(nm);
+            arr.push({ start: s, end: e, label: s });
+          }
+        }
+        arr.push({start:'00:00', end:'00:15', label:'00:00'});
+        return arr;
+      }
+
+      // getBookingsForCell: includes recurring & blocking logic (unchanged)
+      function getBookingsForCell(dateStr, slotStart, slotEnd, lane){
+        const recurringMatches = (state.recurring||[]).filter(r => {
+          const rLane = (typeof r.lane_id !== 'undefined' && r.lane_id !== null) ? r.lane_id : r.lane;
+          if(Number(rLane) !== Number(lane)) return false;
+          if(!recurringAppliesToDate(r,dateStr)) return false;
+          const rStart = (r.start_time || r.start);
+          const rEnd = (r.end_time || r.end);
+          return intervalsOverlap(slotStart,slotEnd,rStart,rEnd);
+        });
+
+        const oneOffMatches = (state.bookings||[]).filter(b => Number(b.lane) === Number(lane) && b.date === dateStr && intervalsOverlap(slotStart, slotEnd, b.start, b.end));
+
+        const sharedOneOffs = oneOffMatches.filter(b => b.type === 'shared');
+        const privateOneOffs = oneOffMatches.filter(b => b.type === 'private' || b.type === 'club');
+        const items = [];
+
+        const privateRecurringExists = recurringMatches.some(r => r.type === 'private' || r.type === 'club');
+        const blocked = privateOneOffs.length > 0 || privateRecurringExists;
+
+        if(sharedOneOffs.length && !blocked){
+          const coachNames = sharedOneOffs.map(s=>s.coach).filter(Boolean).join(', ');
+          const totalStudents = sharedOneOffs.reduce((s,a)=> s + (a.student_count || a.studentCount || 1), 0);
+          const displayCount = Math.min(totalStudents, SHARED_CAP);
+          const underlying = sharedOneOffs.map(b => ({ id: b.id, coach: b.coach }));
+          const isFull = totalStudents >= SHARED_CAP;
+          items.push({ id: 'shared_'+lane+'_'+slotStart+'_'+slotEnd, type:'shared', coach: coachNames, student_count: totalStudents, display_count: displayCount, display_limit: SHARED_CAP, underlying, full: isFull });
+        }
+
+        if(blocked && privateOneOffs.length === 0 && !privateRecurringExists){
+          items.push({ id: 'blocked_'+lane+'_'+slotStart+'_'+slotEnd, type: 'blocked', coach: 'Blok', blocked:true });
+        }
+
+        recurringMatches.forEach(r => items.push({ id: 'recurring_'+(r.id||('r_'+(r.start_time||r.start))), type: r.type || 'shared', coach: r.coach || r.coach_name || '', student_count: r.student_count || 0, isRecurring:true, raw: r }));
+        privateOneOffs.forEach(b => items.push({ id: b.id, type: b.type, coach: b.coach, student_count: b.student_count || 0 }));
+        oneOffMatches.filter(b => b.type !== 'shared' && !(b.type === 'private' || b.type === 'club')).forEach(b => items.push({ id: b.id, type: b.type, coach: b.coach, student_count: b.student_count || 0 }));
+
+        return items;
+      }
+
+      // onBookingClick: auto-select first underlying for shared aggregated items
+      function onBookingClick(item){
+        if(!item || !item.id) return;
+
+        if(String(item.id).startsWith('shared_') && Array.isArray(item.underlying) && item.underlying.length){
+          const chosenId = item.underlying[0].id;
+          const booking = state.bookings.find(b => String(b.id) === String(chosenId));
+          if(booking){
+            populateFormFrom(booking);
+            return;
+          }
+        }
+
+        if(String(item.id).startsWith('recurring_')){
+          const recId = String(item.id).split('_')[1];
+          const recurring = state.recurring.find(r => String(r.id) === String(recId));
+          if(recurring){
+            populateFormFrom({ isRecurring:true, raw: recurring, start:recurring.start_time||recurring.start, end:recurring.end_time||recurring.end, lane:recurring.lane || recurring.lane_id, type:recurring.type, coach: recurring.coach });
+            return;
+          }
+        }
+
+        const booking = state.bookings.find(b => String(b.id) === String(item.id));
+        if(booking){
+          editingRecurringId = null;
+          populateFormFrom(booking);
+          return;
+        }
+
+        showModal('Bilgi', '<p>Bu öğe düzenlenemez (tek seferlik olmayan veya uygun olmayan öğe).</p>', '<button onclick="hideModal()">Tamam</button>');
+      }
+
+      function renderGrid(){
+        const dateStr = datePicker.value || new Date().toISOString().slice(0,10);
+        const slots = buildSlots(startHour, endHour, slotMinutes);
+        const grid = document.createElement('div');
+        grid.className = 'gridTable';
+        const timeW = getComputedStyle(document.documentElement).getPropertyValue('--time-col-width').trim() || '64px';
+        const laneW = getComputedStyle(document.documentElement).getPropertyValue('--lane-width').trim() || '120px';
+        grid.style.gridTemplateColumns = timeW + ' repeat(' + lanes.length + ', ' + laneW + ')';
+
+        const topLeft = document.createElement('div'); topLeft.className='cell topLeft'; topLeft.textContent=''; grid.appendChild(topLeft);
+        lanes.forEach(l => { const h=document.createElement('div'); h.className='cell laneHeader'; h.textContent = 'Lane ' + l; grid.appendChild(h); });
+
+        slots.forEach(slot => {
+          const t = document.createElement('div'); t.className='cell timeCell'; t.textContent = slot.label; grid.appendChild(t);
+          lanes.forEach(l => {
+            const cell = document.createElement('div'); cell.className='cell';
+            const items = getBookingsForCell(dateStr, slot.start, slot.end, l);
+            items.forEach((it, idx) => {
+              const b = document.createElement('div');
+              const isFull = it.full === true;
+              const isBlocked = it.blocked === true;
+              b.className = 'booking ' + (it.type || '') + (idx>0 ? ' small' : '') + (it.type === 'shared' && isFull ? ' full' : '') + (isBlocked ? ' blocked' : '');
+              b.dataset.id = it.id;
+              b.dataset.lane = l;
+              b.dataset.start = slot.start;
+              b.dataset.end = slot.end;
+              if(it.underlying) b.dataset.underlying = JSON.stringify(it.underlying);
+              if(it.type === 'shared' && typeof it.display_count !== 'undefined'){
+                b.textContent = (it.coach ? (it.coach + ' ') : '') + '(' + it.display_count + '/' + it.display_limit + ')';
+              } else if(it.type === 'blocked'){
+                b.textContent = 'Blok (private/club)';
+              } else {
+                b.textContent = (it.coach ? (it.coach + ' ') : '') + (it.student_count ? '(' + it.student_count + ')' : '');
+              }
+              b.addEventListener('click', (e)=>{ e.stopPropagation(); onBookingClick(it); });
+              cell.appendChild(b);
+            });
+            grid.appendChild(cell);
+          });
+        });
+
+        gridWrap.innerHTML = '';
+        gridWrap.appendChild(grid);
+      }
+
+      // Add handler now supports creating recurring_rules when recurrence !== 'once'
+      addBtn.addEventListener('click', async function(){
+        msgEl.textContent = '';
+        const coach = coachNameEl.value.trim();
+        const recurrence = recurrenceSelect.value || 'once';
+        const type = bookingTypeEl.value;
+        const start = startTimeEl.value;
+        const end = endTimeEl.value;
+        const lane = Number(laneSelectEl.value);
+        const student_count = Number(studentCountEl.value) || 1;
+        const date = singleDateEl.value || datePicker.value;
+        if(!coach || !start || !end){ msgEl.textContent = 'Koç, başlangıç ve bitiş gereklidir.'; return; }
+        if(timeToMinutes(end) <= timeToMinutes(start)){ msgEl.textContent = 'Bitiş, başlangıçtan sonra olmalı.'; return; }
+
+        const coachObj = await ensureCoachExists(coach);
+        if(coachObj === null){
+          msgEl.textContent = 'Koç eklenemedi (izin hatası veya DB problem). Console\'u kontrol et.';
+          return;
+        }
+
+        if(recurrence && recurrence !== 'once'){
+          // create recurring rule
+          // for weekly, set days_of_week to the weekday of selected date
+          const days_of_week = (recurrence === 'weekly') ? [ new Date(date).getDay() ] : null;
+          const payload = {
+            coach: coachObj.coach,
+            coach_id: coachObj.id,
+            type,
+            lane,
+            start,
+            end,
+            repeat: recurrence,
+            start_date: date,
+            days_of_week,
+            student_count
+          };
+          const res = await addRecurringToSupabase(payload);
+          if(res && res.error){
+            showModal('Hata', `<p>${res.error.message || 'Recurring eklenemedi.'}</p>`, '<button onclick="hideModal()">Tamam</button>');
+            return;
+          }
+          if(res && res.data){
+            state.recurring = await fetchRecurringRules();
+            window.state = state;
+            renderGrid();
+            msgEl.textContent = 'Recurring kuralı eklendi.';
+            clearForm();
+            setTimeout(()=> msgEl.textContent='',1200);
+            return;
+          }
+        } else {
+          // one-off booking
+          const payload = { coach: coachObj.coach, coach_id: coachObj.id, type, start, end, lane, student_count, date };
+          const result = await addBookingToSupabase(payload);
+          if(result && result.error){
+            const code = result.error.code || '';
+            if(code === 'BLOCKED_BY_PRIVATE'){
+              showModal('Bloklandı', `<p>${result.error.message}</p>`, '<button onclick="hideModal()">Tamam</button>');
+            } else if(code === 'CAP_EXCEEDED'){
+              showModal('Kapasite aşıldı', `<p>${result.error.message}</p>`, '<button onclick="hideModal()">Tamam</button>');
+            } else {
+              showModal('Hata', `<p>${(result.error && result.error.message) ? result.error.message : 'Rezervasyon eklenemedi.'}</p>`, '<button onclick="hideModal()">Tamam</button>');
+            }
+            return;
+          }
+          if(result && result.data){
+            state.bookings.push(result.data);
+            window.state = state;
+            renderGrid();
+            msgEl.textContent = 'Rezervasyon eklendi.';
+            clearForm();
+            setTimeout(()=> msgEl.textContent='',1200);
+            return;
+          }
+        }
+      });
+
+      // Save handler: if editingRecurringId -> update recurring
+      saveBtn.addEventListener('click', async function(){
+        msgEl.textContent = '';
+        const recurrence = recurrenceSelect.value || 'once';
+        const updates = {
+          coach: coachNameEl.value.trim(),
+          coach_id: null,
+          type: bookingTypeEl.value,
+          start: startTimeEl.value,
+          end: endTimeEl.value,
+          lane: Number(laneSelectEl.value),
+          student_count: Number(studentCountEl.value) || 1,
+          start_date: singleDateEl.value || datePicker.value,
+          repeat: recurrence,
+          days_of_week: null
+        };
+
+        if(editingRecurringId){
+          if(recurrence === 'weekly') updates.days_of_week = [ new Date(updates.start_date).getDay() ];
+          const res = await updateRecurringInSupabase(editingRecurringId, updates);
+          if(res && res.data){
+            state.recurring = await fetchRecurringRules();
+            window.state = state;
+            renderGrid();
+            clearForm();
+            editingRecurringId = null;
+            msgEl.textContent = 'Recurring güncellendi.';
+            setTimeout(()=> msgEl.textContent='',1200);
+          } else {
+            showModal('Hata', `<p>Recurring güncellenemedi.</p>`, '<button onclick="hideModal()">Tamam</button>');
+          }
+          return;
+        }
+
+        if(!editingId) return;
+        const res = await updateBookingInSupabase(editingId, updates);
+        if(res && res.data){
+          const idx = state.bookings.findIndex(b=>b.id===editingId);
+          if(idx>=0) state.bookings[idx] = res.data;
+          window.state = state;
+          renderGrid();
+          clearForm();
+        } else {
+          const message = (res && res.error && res.error.message) ? res.error.message : 'Güncelleme başarısız.';
+          showModal('Hata', `<p>${message}</p>`, '<button onclick="hideModal()">Tamam</button>');
+        }
+      });
+
+      deleteBtn.addEventListener('click', async function(){
+        if(!confirm('Silinsin mi?')) return;
+
+        if(editingRecurringId){
+          const { data, error } = await window.supabaseClient.from('recurring_rules').delete().eq('id', editingRecurringId);
+          if(error){ showModal('Hata','<p>Recurring silinemedi.</p>','<button onclick="hideModal()">Tamam</button>'); return; }
+          state.recurring = (state.recurring || []).filter(r => r.id !== editingRecurringId);
+          window.state = state;
+          renderGrid();
+          clearForm();
+          editingRecurringId = null;
+          msgEl.textContent = 'Recurring silindi.';
+          setTimeout(()=> msgEl.textContent='',1200);
+          return;
+        }
+
+        if(editingId){
+          const ok = await deleteBookingFromSupabase(editingId);
+          if(ok && !ok.error){
+            state.bookings = state.bookings.filter(b=>b.id!==editingId);
+            window.state = state;
+            renderGrid();
+            clearForm();
+          } else {
+            showModal('Hata', '<p>Silinemedi. Console hata mesajına bak.</p>', '<button onclick="hideModal()">Tamam</button>');
+          }
+        }
+      });
+
+      cancelEditBtn.addEventListener('click', clearForm);
+
+      datePicker.addEventListener('change', async function(){
+        state.bookings = await fetchBookingsForDate(datePicker.value);
+        window.state = state;
+        renderGrid();
+      });
+
+      // realtime for bookings (keeps bookings in sync)
+      function subscribeRealtime(){
+        try {
+          window.supabaseClient
+            .channel('public:bookings')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, (payload) => {
+              const event = payload.event || payload.eventType;
+              const record = payload.record || payload.new || payload;
+              const old = payload.old || payload.old_record;
+              if(!record && !old) return;
+              if(event === 'INSERT' || event === 'insert'){
+                const normalized = normalizeBookingRow(record);
+                state.bookings.push(normalized);
+              } else if(event === 'UPDATE' || event === 'update'){
+                const normalized = normalizeBookingRow(record);
+                const idx = state.bookings.findIndex(b=>b.id===normalized.id);
+                if(idx>=0) state.bookings[idx] = normalized; else state.bookings.push(normalized);
+              } else if(event === 'DELETE' || event === 'delete'){
+                const id = (old && old.id) || (record && record.id);
+                state.bookings = state.bookings.filter(b=>b.id!==id);
+              }
+              window.state = state;
+              renderGrid();
+            })
+            .subscribe(status => console.log('Realtime channel status:', status));
+        } catch(e){ console.warn('realtime subscribe error', e); }
+      }
+
+      // startup
+      (async function startup(){
+        const now = new Date();
+        currentDateEl.textContent = now.toLocaleDateString('tr-TR', { weekday:'long', day:'2-digit', month:'long', year:'numeric' });
+        datePicker.valueAsDate = now;
+        singleDateEl.value = datePicker.value;
+
+        state.coaches = await fetchCoachesFromSupabase();
+        state.recurring = await fetchRecurringRules();
+        state.bookings = await fetchBookingsForDate(datePicker.value);
+
+        window.state = state;
+
+        renderGrid();
+        subscribeRealtime();
+      })();
+
+      // recurring applicability helper (uses r.repeat and r.days_of_week if present)
+      function recurringAppliesToDate(r, dateStr){
+        if(!r || !r.repeat) return false;
+        const d = new Date(dateStr);
+        if(r.repeat === 'daily') return true;
+        if(r.repeat === 'weekly'){ const dow = d.getDay(); const arr = r.days_of_week || r.daysOfWeek || []; return arr.indexOf(dow) !== -1; }
+        if(r.repeat === 'monthly'){ if(r.start_date) return new Date(r.start_date).getDate() === d.getDate(); return false; }
+        if(r.repeat === 'yearly'){ if(r.start_date){ const sd = new Date(r.start_date); return sd.getMonth()===d.getMonth() && sd.getDate()===d.getDate(); } return false; }
+        return false;
+      }
+
+    }); // DOMContentLoaded
+  </script>
+</body>
+</html>
